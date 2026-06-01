@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { supabase, type Session, type Participant, type Expense } from "@/lib/supabase";
 import { formatMoney } from "@/lib/currency";
 import {
@@ -11,6 +10,7 @@ import {
   type Title,
 } from "@/lib/settlement";
 import { Wordmark } from "@/app/components/Wordmark";
+import { BackButton } from "@/app/components/BackButton";
 
 export function Results({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -35,6 +35,26 @@ export function Results({ sessionId }: { sessionId: string }) {
     })();
     return () => {
       active = false;
+    };
+  }, [sessionId]);
+
+  // Keep the tally live if someone edits in the room while results are open.
+  useEffect(() => {
+    const refetch = async () => {
+      const [{ data: ps }, { data: es }] = await Promise.all([
+        supabase.from("participants").select().eq("session_id", sessionId).order("created_at"),
+        supabase.from("expenses").select().eq("session_id", sessionId).order("created_at"),
+      ]);
+      setParticipants((ps as Participant[]) ?? []);
+      setExpenses((es as Expense[]) ?? []);
+    };
+    const channel = supabase
+      .channel(`results:${sessionId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "participants", filter: `session_id=eq.${sessionId}` }, refetch)
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses", filter: `session_id=eq.${sessionId}` }, refetch)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
     };
   }, [sessionId]);
 
@@ -94,12 +114,12 @@ export function Results({ sessionId }: { sessionId: string }) {
     <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-8">
       <header className="animate-rise mb-8 flex items-center justify-between gap-4">
         <Wordmark href="/" className="text-2xl" />
-        <Link
-          href={`/s/${sessionId}`}
+        <BackButton
+          fallback={`/s/${sessionId}`}
           className="font-mono rounded-full border border-line px-4 py-2 text-xs uppercase tracking-wider text-muted transition hover:text-text"
         >
           ← back
-        </Link>
+        </BackButton>
       </header>
 
       <div className="animate-rise mb-8 text-center" style={{ animationDelay: "60ms" }}>

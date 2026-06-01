@@ -29,26 +29,45 @@ page.
 
 ```
 app/
+  template.tsx              Re-mounts per navigation → replays page transition
   page.tsx                  Landing + create-session flow (client)
   components/Wordmark.tsx    Shared logotype
+  components/BackButton.tsx  History-aware back nav (router.back + fallback)
   s/[id]/page.tsx           Party room route (server, unwraps params)
-  s/[id]/PartyRoom.tsx      Room UI: participants, expense list (client)
-  s/[id]/AddExpense.tsx     Expense form + live-FX logic (client)
+  s/[id]/PartyRoom.tsx      Room UI: participants, expenses, realtime (client)
+  s/[id]/ExpenseForm.tsx    Add/edit expense form + live-FX + exclusion (client)
   s/[id]/results/page.tsx   Results route (server)
-  s/[id]/results/Results.tsx  Gamified settlement page (client)
-  globals.css               Neon-rave theme tokens + utilities
+  s/[id]/results/Results.tsx  Gamified settlement page, realtime (client)
+  globals.css               Neon-rave theme tokens, animations, utilities
 lib/
   supabase.ts               Supabase browser client + DB row types
   currency.ts               Currency list + live exchange-rate lookup
   settlement.ts             PURE balances / transfers / titles logic
   settlement.test.ts        Vitest unit tests for settlement
-supabase/schema.sql         Database schema (run in the Supabase SQL editor)
+supabase/
+  schema.sql                Full schema (run in the Supabase SQL editor)
+  migrations/               Incremental SQL applied after the base schema
 ```
 
 Routes: `/` (create) → `/s/[id]` (party room) → `/s/[id]/results` (settle up).
 Dynamic-route `page.tsx` files are Server Components that `await params` and
 hand the `id` to a sibling Client Component; the Client Components read/write
 Supabase directly with the anon key.
+
+### Realtime
+
+The room and results pages subscribe to Supabase `postgres_changes` on
+`participants` and `expenses` (filtered by session) so every device stays in
+sync live. Local edits are optimistic and merged idempotently by `id`, so the
+realtime echo never duplicates. Requires the tables to be in the
+`supabase_realtime` publication (see `migrations/0002`).
+
+### Removing a participant
+
+`supabase.rpc('remove_participant', { p_id })` runs a `SECURITY DEFINER`
+function (migration `0002`) that drops the person from every expense's
+`participant_ids`, deletes any expense left with an empty split, and deletes
+the participant (cascading the expenses they paid for) — all atomically.
 
 ### Data model (3 tables)
 

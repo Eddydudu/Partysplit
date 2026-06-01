@@ -64,3 +64,43 @@ create policy "public participants access" on public.participants
 
 create policy "public expenses access" on public.expenses
   for all to anon, authenticated using (true) with check (true);
+
+-- Realtime --------------------------------------------------------------------
+-- Broadcast inserts/updates/deletes so everyone in a session stays in sync.
+-- Wrapped so re-running the schema doesn't error if already published.
+do $$
+begin
+  alter publication supabase_realtime add table public.participants;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.expenses;
+exception when duplicate_object then null;
+end $$;
+
+-- Participant removal ---------------------------------------------------------
+-- Removing a participant must also drop them from every expense's split and
+-- delete any expense that's left with nobody in it. Done in one function so
+-- the client can call it atomically via supabase.rpc('remove_participant').
+create or replace function public.remove_participant(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.expenses
+    set participant_ids = array_remove(participant_ids, p_id)
+    where p_id = any (participant_ids);
+
+  delete from public.expenses
+    where array_length(participant_ids, 1) is null;
+
+  -- Cascades to expenses this participant paid for (payer_id FK).
+  delete from public.participants where id = p_id;
+end;
+$$;
+
+grant execute on function public.remove_participant(uuid) to anon, authenticated;
