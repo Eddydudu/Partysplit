@@ -119,8 +119,60 @@ input::placeholder {
   animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Page transition — replayed on every navigation via app/template.tsx. */
+@keyframes route-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.994);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+.route-transition {
+  animation: route-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* A freshly added / edited expense pops in. */
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  60% {
+    transform: translateY(0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-pop {
+  animation: pop-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* The settle-up CTA breathes once it's actually ready. */
+@keyframes ready-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 24px -8px var(--color-magenta);
+  }
+  50% {
+    box-shadow: 0 0 36px -2px var(--color-magenta);
+  }
+}
+.animate-ready {
+  animation: ready-pulse 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-rise {
+  .animate-rise,
+  .route-transition,
+  .animate-pop,
+  .animate-ready {
     animation: none;
   }
 }

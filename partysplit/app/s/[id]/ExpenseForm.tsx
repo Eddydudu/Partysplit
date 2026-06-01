@@ -4,31 +4,44 @@ import { useMemo, useState } from "react";
 import { supabase, type Participant, type Expense } from "@/lib/supabase";
 import { CURRENCIES, currencyByCode, getExchangeRate } from "@/lib/currency";
 
-export function AddExpense({
+export function ExpenseForm({
   sessionId,
   baseCurrency,
   participants,
-  onAdded,
+  expense,
+  onSaved,
+  onCancel,
 }: {
   sessionId: string;
   baseCurrency: string;
   participants: Participant[];
-  onAdded: (expense: Expense) => void;
+  /** Pass an existing expense to edit it; omit to create a new one. */
+  expense?: Expense;
+  onSaved: (expense: Expense) => void;
+  onCancel?: () => void;
 }) {
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState(baseCurrency);
-  const [payerId, setPayerId] = useState(participants[0]?.id ?? "");
-  // Track who's been turned OFF rather than who's on, so anyone added later is
-  // included in the split by default — no syncing effect needed.
-  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  const isEditing = Boolean(expense);
+
+  const [description, setDescription] = useState(expense?.description ?? "");
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : "");
+  const [currency, setCurrency] = useState(expense?.currency ?? baseCurrency);
+  const [payerId, setPayerId] = useState(expense?.payer_id ?? participants[0]?.id ?? "");
+  // Track who's been turned OFF so people added later are included by default.
+  // When editing, start from the expense's existing split.
+  const [deselected, setDeselected] = useState<Set<string>>(() =>
+    expense
+      ? new Set(
+          participants
+            .filter((p) => !expense.participant_ids.includes(p.id))
+            .map((p) => p.id),
+        )
+      : new Set(),
+  );
   const [manualRate, setManualRate] = useState("");
   const [needManualRate, setNeedManualRate] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Derive the effective values during render so they never go stale against
-  // the participants prop.
   const effectivePayer = participants.some((p) => p.id === payerId)
     ? payerId
     : (participants[0]?.id ?? "");
@@ -57,7 +70,11 @@ export function AddExpense({
 
   async function resolveRate(): Promise<number | null> {
     if (!isForeign) return 1;
-    // If we already asked for a manual rate, honor it.
+    // Editing without changing the currency? Keep the rate captured at log time
+    // (and any manually-entered rate) instead of silently refetching.
+    if (isEditing && expense && currency === expense.currency) {
+      return expense.exchange_rate;
+    }
     if (needManualRate) {
       const r = Number(manualRate);
       if (!Number.isFinite(r) || r <= 0) {
@@ -69,7 +86,6 @@ export function AddExpense({
     try {
       return await getExchangeRate(currency, baseCurrency);
     } catch {
-      // Live lookup failed — fall back to manual entry on the next submit.
       setNeedManualRate(true);
       setError(`Couldn't fetch the ${currency}→${baseCurrency} rate. Enter it manually.`);
       return null;
@@ -88,28 +104,34 @@ export function AddExpense({
       return;
     }
 
-    const { data, error } = await supabase
-      .from("expenses")
-      .insert({
-        session_id: sessionId,
-        payer_id: effectivePayer,
-        description: description.trim() || null,
-        amount: numericAmount,
-        currency,
-        exchange_rate: rate,
-        participant_ids: selectedIds,
-      })
-      .select()
-      .single();
+    const payload = {
+      session_id: sessionId,
+      payer_id: effectivePayer,
+      description: description.trim() || null,
+      amount: numericAmount,
+      currency,
+      exchange_rate: rate,
+      participant_ids: selectedIds,
+    };
+
+    const query = isEditing
+      ? supabase.from("expenses").update(payload).eq("id", expense!.id)
+      : supabase.from("expenses").insert(payload);
+
+    const { data, error } = await query.select().single();
 
     if (error || !data) {
-      setError("Couldn't log that expense. Try again.");
+      setError(`Couldn't ${isEditing ? "save" : "log"} that expense. Try again.`);
       setPending(false);
       return;
     }
 
-    onAdded(data as Expense);
-    // Reset the parts that change per-expense; keep payer + currency for speed.
+    onSaved(data as Expense);
+    if (isEditing) {
+      onCancel?.();
+      return;
+    }
+    // Reset the per-expense fields; keep payer + currency for fast entry.
     setDescription("");
     setAmount("");
     setManualRate("");
@@ -120,7 +142,7 @@ export function AddExpense({
   return (
     <form onSubmit={submit} className="card p-6">
       <h2 className="mb-4 font-display text-sm font-bold uppercase tracking-wider text-muted">
-        Log an expense
+        {isEditing ? "Edit expense" : "Log an expense"}
       </h2>
 
       <input
@@ -187,7 +209,10 @@ export function AddExpense({
       </select>
 
       <label className="mb-1.5 block font-mono text-xs uppercase tracking-wider text-muted">
-        Split between
+        Split between{" "}
+        <span className="normal-case text-[11px] tracking-normal">
+          (tap to exclude · {selectedIds.length} sharing)
+        </span>
       </label>
       <div className="mb-5 flex flex-wrap gap-2">
         {participants.map((p) => {
@@ -202,6 +227,7 @@ export function AddExpense({
                 borderColor: on ? "var(--color-cyan)" : "var(--color-line)",
                 color: on ? "var(--color-cyan)" : "var(--color-muted)",
                 boxShadow: on ? "0 0 16px -6px var(--color-cyan)" : "none",
+                textDecoration: on ? "none" : "line-through",
               }}
             >
               {on ? "✓ " : ""}
@@ -217,13 +243,24 @@ export function AddExpense({
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={!valid || pending}
-        className="w-full rounded-xl border border-line py-3.5 font-display text-sm font-extrabold uppercase tracking-wider transition hover:ring-glow-lime disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {pending ? "Logging…" : "Add expense"}
-      </button>
+      <div className="flex gap-2">
+        {isEditing && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-line px-5 py-3.5 font-display text-sm font-bold uppercase tracking-wide text-muted transition hover:text-text"
+          >
+            Cancel
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={!valid || pending}
+          className="flex-1 rounded-xl border border-line py-3.5 font-display text-sm font-extrabold uppercase tracking-wider transition hover:ring-glow-lime disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {pending ? "Saving…" : isEditing ? "Save changes" : "Add expense"}
+        </button>
+      </div>
     </form>
   );
 }
