@@ -19,8 +19,8 @@
   --color-text: #f4ecff;
   --color-muted: #9b8fb5;
 
-  --font-display: var(--font-unbounded);
-  --font-body: var(--font-outfit);
+  --font-display: var(--font-bricolage);
+  --font-body: var(--font-hanken);
   --font-mono: var(--font-space-mono);
 }
 
@@ -71,16 +71,26 @@ body::before {
       0 0 28px color-mix(in srgb, currentColor 45%, transparent);
   }
 
-  /* Card with a soft inner sheen and a thin glowing edge. */
+  /*
+    Liquid glass card — frosted + translucent so the neon backdrop refracts
+    through, with a specular top edge and a cursor-tracking light (--mx/--my,
+    updated by GlassCursor). The cursor glow is layered into the background so
+    it always sits behind card content — safe for cards holding forms.
+  */
   .card {
+    position: relative;
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 40%),
-      var(--color-surface);
-    border: 1px solid var(--color-line);
+      radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.10), transparent 55%),
+      linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 26%, transparent 50%),
+      rgba(24, 14, 44, 0.5);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 1.25rem;
     box-shadow:
-      0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
-      0 24px 60px -30px rgba(0, 0, 0, 0.9);
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+      0 24px 60px -30px rgba(0, 0, 0, 0.95);
   }
 
   .ring-glow-magenta {
